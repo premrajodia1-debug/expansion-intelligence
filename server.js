@@ -1,3 +1,4 @@
+
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
-const apiKey = process.env.OPENAI_API_KEY;
-const model = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+
+// GROQ CONFIGURATION
+const apiKey = process.env.GROQ_API_KEY;
+const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 
 function send(res, status, payload, contentType = 'application/json; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': contentType });
@@ -17,8 +20,10 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
 
   // Homepage
-  if ((req.method === 'GET' || req.method === 'HEAD') &&
-      (url.pathname === '/' || url.pathname === '/index.html')) {
+  if (
+    (req.method === 'GET' || req.method === 'HEAD') &&
+    (url.pathname === '/' || url.pathname === '/index.html')
+  ) {
     const filePath = path.join(__dirname, 'index.html');
 
     if (!fs.existsSync(filePath)) {
@@ -27,9 +32,7 @@ const server = http.createServer(async (req, res) => {
 
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
 
-    if (req.method === 'HEAD') {
-      return res.end();
-    }
+    if (req.method === 'HEAD') return res.end();
 
     return res.end(fs.readFileSync(filePath));
   }
@@ -43,7 +46,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/analyze') {
     if (!apiKey) {
       return send(res, 500, {
-        error: 'OPENAI_API_KEY is not configured in Render.'
+        error: 'GROQ_API_KEY is not configured in Render.'
       });
     }
 
@@ -84,34 +87,45 @@ Clearly distinguish assumptions from verified facts.
 Do not invent live statistics, sources, or citations.
 `;
 
-        const response = await fetch('https://api.openai.com/v1/responses', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-          },
-          body: JSON.stringify({
-            model,
-            input: prompt
-          })
-        });
+        const response = await fetch(
+          'https://api.groq.com/openai/v1/chat/completions',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              model,
+              messages: [
+                {
+                  role: 'user',
+                  content: prompt
+                }
+              ]
+            })
+          }
+        );
 
         const data = await response.json();
 
         if (!response.ok) {
+          console.error('Groq API error:', data);
+
           return send(res, response.status, {
-            error: data.error?.message || 'AI request failed'
+            error: data.error?.message || 'Groq AI request failed'
           });
         }
 
-        const analysis = data.output
-          ?.flatMap(item => item.content || [])
-          ?.filter(item => item.type === 'output_text')
-          ?.map(item => item.text)
-          ?.join('\n') || 'No analysis generated.';
+        const analysis =
+          data.choices?.[0]?.message?.content ||
+          'No analysis generated.';
 
         return send(res, 200, { analysis });
+
       } catch (error) {
+        console.error('Analysis error:', error);
+
         return send(res, 500, {
           error: error.message || 'Server error during analysis'
         });

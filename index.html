@@ -11,6 +11,7 @@
 @media(max-width:850px){.layout{grid-template-columns:1fr}.scoregrid{grid-template-columns:1fr 1fr}.top{align-items:flex-start}.cards{grid-template-columns:1fr}}@media(max-width:480px){.wrap{padding:22px 14px}.panel{padding:17px}.scoregrid{grid-template-columns:1fr}}
 
 .ai-markdown{margin-top:16px;color:#d4def4;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
+.source-list{display:grid;gap:10px}.source-item{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0c1425}.source-item a{color:#aebaff;font-size:13px;font-weight:700;text-decoration:none}.source-item a:hover{text-decoration:underline}.source-item p{color:var(--muted);font-size:11px;line-height:1.55;margin:6px 0 0}.source-domain{font-size:10px;color:#71d9c1;margin-top:5px}.results{display:none;gap:18px}
 .ai-markdown h1,.ai-markdown h2,.ai-markdown h3,.ai-markdown h4{color:var(--text);line-height:1.35;margin:22px 0 10px}
 .ai-markdown h1{font-size:22px}.ai-markdown h2{font-size:18px}.ai-markdown h3{font-size:15px}.ai-markdown h4{font-size:14px}
 .ai-markdown p{margin:0 0 13px}.ai-markdown ul,.ai-markdown ol{margin:6px 0 16px;padding-left:24px}
@@ -47,19 +48,24 @@ body{background:radial-gradient(ellipse at 12% -8%,rgba(103,91,220,.22),transpar
       <div class="field"><label>TARGET MARKET</label><select id="target" autocomplete="country-name"></select></div>
       <div class="field"><label>AVAILABLE EXPANSION BUDGET</label><div class="budget-row"><input id="budget" type="number" min="0" value="150000"/><select id="currency" aria-label="Budget currency"></select></div><div class="field-hint">Choose the currency used for your budget estimate.</div></div>
       <div class="field"><label>INDUSTRY & SUBSECTOR</label><select id="industry" required><option value="">Select an industry</option></select><div class="field-hint">Choose the closest sector and subsector for more relevant research.</div></div>
-      <button class="btn" onclick="analyze()">Generate market assessment →</button>
-      <p class="note">Baseline scores use preset assumptions. AI analysis requires a configured server and API key; it does not automatically verify live market statistics.</p>
+      <button class="btn" onclick="runAI()" id="mainAnalyzeBtn">Generate evidence-led assessment →</button>
+      <p class="note">NEXORA will research your selected home market, target market, industry and budget using current web sources. Findings may still require local verification.</p>
     </section>
     <section class="right"><div class="section-intro"><span class="panel-kicker">02 / INTELLIGENCE REPORT</span><span class="section-caption">Your strategy workspace</span></div>
       <div class="panel empty" id="empty"><div class="big">✦</div><strong>Your market assessment will appear here</strong><p>Enter your business details and generate an assessment.</p></div>
       <div id="results" class="results">
-        <div class="panel"><div class="resulttop"><h2 id="resultTitle">Market assessment</h2><div class="score" id="score">--</div></div><div class="bar"><span id="scoreBar" style="width:0%"></span></div><p id="scoreDesc" class="note"></p>
-          <div class="scoregrid" style="margin-top:16px"><div class="metric"><div class="label">Market opportunity</div><div class="value" id="opp">--</div><div class="sub">Preset demand indicator</div></div><div class="metric"><div class="label">Risk profile</div><div class="value" id="risk">--</div><div class="sub">Regulatory & market complexity</div></div><div class="metric"><div class="label">Budget fit</div><div class="value" id="budgetFit">--</div><div class="sub">Against a basic entry pathway</div></div></div>
+        <div class="panel">
+          <div class="resulttop"><h2 id="resultTitle">Market-entry intelligence report</h2><span class="pill">RESEARCH-BASED ANALYSIS</span></div>
+          <p id="scenarioSummary" class="note"></p>
+          <div id="aiStatus" class="note" aria-live="polite"></div>
+          <div id="aiOutput" class="ai-markdown" aria-live="polite"></div>
         </div>
-        <div class="panel"><h2>Market comparison</h2><div class="comparison" id="comparison"></div><p class="note">Illustrative country indicators only — not live research or verified market statistics.</p></div>
-        <div class="cards"><div class="smallcard"><h3>Recommended entry route</h3><p id="route"></p></div><div class="smallcard"><h3>Key risks to investigate</h3><p id="risks"></p></div><div class="smallcard"><h3>First 90 days</h3><p id="actions"></p></div><div class="smallcard"><h3>Strategic rationale</h3><p id="rationale"></p></div></div>
-        <div class="panel"><h2>AI strategic analysis</h2><p class="note">Optional: send this scenario to a connected AI model for a more detailed qualitative analysis.</p><button class="btn" onclick="runAI()" id="aiBtn">Generate AI analysis →</button><div id="aiStatus" class="note"></div><div id="aiOutput" class="ai-markdown" aria-live="polite"></div></div>
-        <div class="panel"><h2>Decision snapshot</h2><p id="snapshot" style="font-size:14px;line-height:1.65;color:#d4def4;margin:0"></p><div class="disclaimer">Educational decision-support prototype. Scores and recommendations are generated from simplified preset assumptions. Validate with current market research, local expert input and financial modelling before making business decisions.</div></div>
+        <div class="panel" id="sourcesPanel">
+          <h2>Research sources</h2>
+          <p class="note">Web sources retrieved for this specific scenario. Open them to verify claims and publication dates.</p>
+          <div id="sourceList" class="source-list"></div>
+        </div>
+        <div class="disclaimer">Decision-support prototype. NEXORA summarizes retrieved web research; it does not independently audit sources, guarantee data accuracy, or replace local legal, tax, regulatory or financial advice. Confirm material facts before investing.</div>
       </div>
     </section>
   </div>
@@ -121,15 +127,8 @@ function selectedCurrency(){return document.getElementById('currency').value||'E
 function formatBudget(amount){try{return new Intl.NumberFormat('en-US',{style:'currency',currency:selectedCurrency(),maximumFractionDigits:0}).format(amount);}catch{return `${selectedCurrency()} ${Number(amount).toLocaleString('en-US')}`;}}
 populateCountries();populateCurrencies();populateIndustries();
 
-const data={
- Japan:{opportunity:84,risk:72,cost:75,competition:82,notes:'Strong consumer sophistication and premium-product potential, but localization and distribution relationships matter.'},
- Germany:{opportunity:78,risk:48,cost:58,competition:70,notes:'A large nearby market with familiar EU frameworks; competition and positioning are important.'},
- 'United States':{opportunity:90,risk:76,cost:85,competition:88,notes:'Large potential market, but scale, regulatory requirements, and high customer-acquisition costs can be challenging.'},
- 'United Kingdom':{opportunity:75,risk:52,cost:60,competition:74,notes:'Accessible market with strong retail and digital channels, but differentiation and post-Brexit requirements need attention.'},
- France:{opportunity:65,risk:35,cost:45,competition:66,notes:'Home-market familiarity lowers execution friction, but this is not an international expansion target for a French company.'},
- 'South Korea':{opportunity:86,risk:77,cost:78,competition:84,notes:'Beauty and consumer trends are influential, but local tastes, marketing and partners are critical.'}
-};
-function analyze(){if(!document.getElementById('industry').value){alert('Please select an industry and subsector.');return;}document.getElementById('aiOutput').textContent='';document.getElementById('aiStatus').textContent='';const company=document.getElementById('company').value.trim()||'Your company';const home=document.getElementById('home').value;const target=document.getElementById('target').value;const budget=Number(document.getElementById('budget').value)||0;const industry=document.getElementById('industry').value || 'Other';const d=data[target] || {opportunity:60,risk:60,cost:60,competition:60,notes:'No preset benchmark is available for this market yet. Use the AI research section to assess local demand, competitors, regulation and operating costs.'};const budgetScore=budget>=250000?85:budget>=100000?70:budget>=50000?55:35;const score=Math.round(d.opportunity*.4+(100-d.risk)*.25+(100-d.cost)*.2+(100-d.competition)*.1+budgetScore*.05);let riskLabel=d.risk<50?'Lower':d.risk<70?'Moderate':'Higher';let fit=budget>=200000?'Strong':budget>=75000?'Moderate':'Limited';let route=budget>=250000?'Consider a local distributor or strategic partnership, then validate the case for a direct presence.':budget>=75000?'Start with a distributor, e-commerce pilot, or carefully selected local partner.':'Use a low-commitment test: online sales, a small pilot, or partner-led distribution.';let risks=`${d.notes} Also validate ${target} product requirements, import duties, pricing, and customer acquisition.`;let actions='Days 1–30: customer and competitor research. Days 31–60: partner shortlist and compliance check. Days 61–90: pilot design, budget validation and go/no-go decision.';let rationale=`For ${industry}, prioritize a test of product-market fit and channel economics before committing fixed costs. ${target} is assessed with an opportunity indicator of ${d.opportunity}/100 and a preset risk indicator of ${d.risk}/100.`;document.getElementById('empty').style.display='none';document.getElementById('results').style.display='grid';document.getElementById('resultTitle').textContent=`${target} · ${company}`;document.getElementById('score').textContent=score+'/100';document.getElementById('scoreBar').style.width=score+'%';document.getElementById('scoreDesc').textContent=score>=75?'Promising initial screen: move to deeper research.':score>=60?'Worth investigating: validate the assumptions before investing.':'Caution: revisit market selection, budget, or entry assumptions.';document.getElementById('opp').textContent=d.opportunity+'/100';document.getElementById('risk').textContent=riskLabel;document.getElementById('budgetFit').textContent=fit;document.getElementById('route').textContent=route;document.getElementById('risks').textContent=risks;document.getElementById('actions').textContent=actions;document.getElementById('rationale').textContent=rationale;document.getElementById('snapshot').textContent=`${company} is considering expansion from ${home} into ${target} with an indicative budget of ${formatBudget(budget)}. The prototype produces an initial score of ${score}/100. Treat this as a starting point for research—not a decision. The next step is to collect current evidence on demand, competition, costs, regulatory requirements and potential partners, then refine the recommendation.`;const comparison=document.getElementById('comparison');comparison.innerHTML='';['Japan','Germany','United States','United Kingdom','South Korea'].sort((a,b)=>data[b].opportunity-data[a].opportunity).forEach(c=>{let row=document.createElement('div');row.className='countryrow';row.innerHTML=`<span>${c}</span><div class="countrybar"><span style="width:${data[c].opportunity}%"></span></div><strong>${data[c].opportunity}</strong>`;comparison.appendChild(row);});}
+// The report is now generated from the selected scenario and retrieved research.
+// No generic fallback scores are presented as country-specific evidence.
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, char => ({
@@ -298,16 +297,55 @@ function renderMarkdown(markdown) {
   return output.join('\n');
 }
 async function runAI(){
-  const btn=document.getElementById('aiBtn');const status=document.getElementById('aiStatus');const out=document.getElementById('aiOutput');
-  const payload={company:document.getElementById('company').value,homeMarket:document.getElementById('home').value,targetMarket:document.getElementById('target').value,budget:Number(document.getElementById('budget').value)||0,budgetCurrency:selectedCurrency(),industry:document.getElementById('industry').value};
-  btn.disabled=true;btn.textContent='Analyzing…';status.textContent='Connecting to configured AI service…';out.textContent='';
-  try{const res=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await res.json();if(!res.ok)throw new Error(data.error||'Request failed');out.innerHTML=renderMarkdown(data.analysis);status.textContent='AI-generated qualitative analysis. Verify factual claims with current sources.';}
-catch(err){
-  console.error('AI request failed:', err);
-  status.textContent = 'AI request failed: ' + (err.message || String(err));
-  out.textContent = 'Please check the server configuration and Render logs.';
-}  finally{btn.disabled=false;btn.textContent='Generate AI analysis →';}
+  const btn=document.getElementById('mainAnalyzeBtn');
+  const status=document.getElementById('aiStatus');
+  const out=document.getElementById('aiOutput');
+  const sourceList=document.getElementById('sourceList');
+  const results=document.getElementById('results');
+  const company=document.getElementById('company').value.trim();
+  const homeMarket=document.getElementById('home').value;
+  const targetMarket=document.getElementById('target').value;
+  const budget=Number(document.getElementById('budget').value);
+  const industry=document.getElementById('industry').value;
+  if(!company){alert('Please enter a company or product.');document.getElementById('company').focus();return;}
+  if(!industry){alert('Please select an industry and subsector.');document.getElementById('industry').focus();return;}
+  if(!Number.isFinite(budget)||budget<0){alert('Please enter a valid non-negative budget.');document.getElementById('budget').focus();return;}
+  const payload={company,homeMarket,targetMarket,budget,budgetCurrency:selectedCurrency(),industry};
+  document.getElementById('empty').style.display='none';
+  results.style.display='grid';
+  document.getElementById('resultTitle').textContent=`${targetMarket} market-entry assessment`;
+  document.getElementById('scenarioSummary').textContent=`${company} | ${homeMarket} → ${targetMarket} | ${industry} | Indicative budget: ${formatBudget(budget)}`;
+  btn.disabled=true;btn.textContent='Researching your markets…';
+  status.textContent='Searching for current market, competitor, customer, regulatory and entry information…';
+  out.textContent='';sourceList.innerHTML='';
+  try{
+    const res=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    let data;
+    try{data=await res.json();}catch{throw new Error('The server returned an unreadable response. Check the Render logs.');}
+    if(!res.ok)throw new Error(data.error||data.details||`Request failed (${res.status})`);
+    if(!data.analysis)throw new Error('The AI service returned an empty report.');
+    out.innerHTML=renderMarkdown(data.analysis);
+    const sources=Array.isArray(data.sources)?data.sources:[];
+    if(sources.length){
+      sources.forEach((source,index)=>{
+        if(!source.url)return;
+        let parsed;try{parsed=new URL(source.url);}catch{return;}
+        if(!['http:','https:'].includes(parsed.protocol))return;
+        const item=document.createElement('article');item.className='source-item';
+        const link=document.createElement('a');link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent=`${index+1}. ${source.title||parsed.hostname}`;
+        const domain=document.createElement('div');domain.className='source-domain';domain.textContent=parsed.hostname;
+        const summary=document.createElement('p');summary.textContent=source.content||'';
+        item.append(link,domain);if(summary.textContent)item.append(summary);sourceList.append(item);
+      });
+    }
+    status.textContent=`Research complete · ${sources.length} source result(s) retrieved. Review the links and verify important claims.`;
+  }catch(err){
+    console.error('NEXORA research failed:',err);
+    status.textContent='Research could not be completed: '+(err.message||String(err));
+    out.textContent='Check that GROQ_API_KEY and TAVILY_API_KEY are configured in Render, then review the service logs.';
+  }finally{btn.disabled=false;btn.textContent='Generate evidence-led assessment →';}
 }
+
 </script>
 </body>
 </html>

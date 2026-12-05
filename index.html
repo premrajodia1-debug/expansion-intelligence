@@ -11,7 +11,7 @@
 @media(max-width:850px){.layout{grid-template-columns:1fr}.scoregrid{grid-template-columns:1fr 1fr}.top{align-items:flex-start}.cards{grid-template-columns:1fr}}@media(max-width:480px){.wrap{padding:22px 14px}.panel{padding:17px}.scoregrid{grid-template-columns:1fr}}
 
 .ai-markdown{margin-top:16px;color:#d4def4;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
-.source-list{display:grid;gap:10px}.source-item{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0c1425}.source-item a{color:#aebaff;font-size:13px;font-weight:700;text-decoration:none}.source-item a:hover{text-decoration:underline}.source-item p{color:var(--muted);font-size:11px;line-height:1.55;margin:6px 0 0}.source-domain{font-size:10px;color:#71d9c1;margin-top:5px}.results{display:none;gap:18px}
+.source-list{display:grid;gap:10px}.source-item{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0c1425}.source-item a{color:#aebaff;font-size:13px;font-weight:700;text-decoration:none}.source-item a:hover{text-decoration:underline}.source-item p{color:var(--muted);font-size:11px;line-height:1.55;margin:6px 0 0}.source-domain{font-size:10px;color:#71d9c1;margin-top:5px}.source-date{font-size:10px;color:#aab7d1;margin-top:5px}.report-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.export-btn{border:1px solid #53658b;background:#182541;color:#eaf0ff;border-radius:9px;padding:9px 12px;font-size:11px;font-weight:750;cursor:pointer}.export-btn:hover{border-color:#9a8cff;background:#202e4d}.results{display:none;gap:18px}
 .ai-markdown h1,.ai-markdown h2,.ai-markdown h3,.ai-markdown h4{color:var(--text);line-height:1.35;margin:22px 0 10px}
 .ai-markdown h1{font-size:22px}.ai-markdown h2{font-size:18px}.ai-markdown h3{font-size:15px}.ai-markdown h4{font-size:14px}
 .ai-markdown p{margin:0 0 13px}.ai-markdown ul,.ai-markdown ol{margin:6px 0 16px;padding-left:24px}
@@ -35,6 +35,25 @@ body{background:radial-gradient(ellipse at 12% -8%,rgba(103,91,220,.22),transpar
 @media(max-width:900px){.wrap{padding:24px 18px 50px}.layout{grid-template-columns:1fr}.form-panel{position:static}.top{margin-bottom:36px}.hero h1{letter-spacing:-1.8px}}
 @media(max-width:480px){.wrap{padding:18px 13px 40px}.top{align-items:flex-start}.top-actions .pill{font-size:8px}.hero h1{font-size:39px}.panel{padding:18px}.budget-row{grid-template-columns:1fr 100px}.section-intro{align-items:flex-start;gap:8px;flex-direction:column}}
 
+
+@media print{
+  @page{size:A4;margin:16mm}
+  body{background:#fff!important;color:#172033!important;letter-spacing:0!important}
+  .wrap{max-width:none;padding:0!important}
+  .top,.hero,.form-panel,.section-intro,.foot,.export-btn{display:none!important}
+  .layout{display:block!important;margin:0!important}
+  .right{display:block!important}
+  #results{display:block!important}
+  #results>.panel,#sourcesPanel{background:#fff!important;color:#172033!important;border:1px solid #d5dbe6!important;box-shadow:none!important;break-inside:auto;margin-bottom:12px}
+  .ai-markdown,.ai-markdown h1,.ai-markdown h2,.ai-markdown h3,.ai-markdown h4,.ai-markdown strong{color:#172033!important}
+  .ai-markdown a,.source-item a{color:#174ea6!important}
+  .note,.source-item p,.source-domain,.source-date,.smallcard p{color:#4b5568!important}
+  .source-item{background:#fff!important;border-color:#d5dbe6!important;break-inside:avoid}
+  .resulttop .pill{color:#334155!important;background:#f1f5f9!important;border-color:#cbd5e1!important}
+  .ai-markdown table{display:table!important;width:100%!important;font-size:10px!important}
+  .ai-markdown th,.ai-markdown td{color:#172033!important;border-color:#cbd5e1!important;min-width:0!important}
+  .disclaimer{color:#4b5568!important;border-color:#cbd5e1!important}
+}
 </style>
 </head>
 <body>
@@ -55,7 +74,7 @@ body{background:radial-gradient(ellipse at 12% -8%,rgba(103,91,220,.22),transpar
       <div class="panel empty" id="empty"><div class="big">✦</div><strong>Your market assessment will appear here</strong><p>Enter your business details and generate an assessment.</p></div>
       <div id="results" class="results">
         <div class="panel">
-          <div class="resulttop"><h2 id="resultTitle">Market-entry intelligence report</h2><span class="pill">RESEARCH-BASED ANALYSIS</span></div>
+          <div class="resulttop"><h2 id="resultTitle">Market-entry intelligence report</h2><div class="report-actions"><span class="pill">RESEARCH-BASED ANALYSIS</span><button type="button" class="export-btn" onclick="exportReport()">Print / Save as PDF ↓</button></div></div>
           <p id="scenarioSummary" class="note"></p>
           <div id="aiStatus" class="note" aria-live="polite"></div>
           <div id="aiOutput" class="ai-markdown" aria-live="polite"></div>
@@ -124,6 +143,7 @@ const CURRENCIES = [
 ];
 function populateCurrencies(){const select=document.getElementById('currency');CURRENCIES.forEach(([code,name,symbol])=>{const option=document.createElement('option');option.value=code;option.textContent=`${code} · ${name} (${symbol})`;select.appendChild(option);});select.value='EUR';}
 function selectedCurrency(){return document.getElementById('currency').value||'EUR';}
+function exportReport(){window.print();}
 function formatBudget(amount){try{return new Intl.NumberFormat('en-US',{style:'currency',currency:selectedCurrency(),maximumFractionDigits:0}).format(amount);}catch{return `${selectedCurrency()} ${Number(amount).toLocaleString('en-US')}`;}}
 populateCountries();populateCurrencies();populateIndustries();
 
@@ -334,8 +354,9 @@ async function runAI(){
         const item=document.createElement('article');item.className='source-item';
         const link=document.createElement('a');link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent=`${index+1}. ${source.title||parsed.hostname}`;
         const domain=document.createElement('div');domain.className='source-domain';domain.textContent=parsed.hostname;
+        const date=document.createElement('div');date.className='source-date';date.textContent=source.publishedDate?`Published: ${source.publishedDate}`:'Publication date not provided by source';
         const summary=document.createElement('p');summary.textContent=source.content||'';
-        item.append(link,domain);if(summary.textContent)item.append(summary);sourceList.append(item);
+        item.append(link,domain,date);if(summary.textContent)item.append(summary);sourceList.append(item);
       });
     }
     status.textContent=`Research complete · ${sources.length} source result(s) retrieved. Review the links and verify important claims.`;

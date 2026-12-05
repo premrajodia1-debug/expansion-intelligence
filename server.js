@@ -8,13 +8,70 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PORT = process.env.PORT || 3000;
 
-// GROQ CONFIGURATION
-const apiKey = process.env.GROQ_API_KEY;
+// API CONFIGURATION
+const groqApiKey = process.env.GROQ_API_KEY;
+const tavilyApiKey = process.env.TAVILY_API_KEY;
 const model = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 
 function send(res, status, payload, contentType = 'application/json; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': contentType });
   res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+}
+
+// TAVILY WEB SEARCH
+async function searchMarket(input) {
+  const company = input.company || input.product || input.companyName || 'Business';
+  const home = input.homeMarket || input.home_market || 'Home market';
+  const target = input.targetMarket || input.target_market || 'Target market';
+  const industry = input.industry || 'General industry';
+
+  const query = `
+    Current market-entry research for ${company},
+    expanding from ${home} into ${target}.
+    Industry: ${industry}.
+    Find market size, consumer demand, competitors,
+    pricing, distribution, regulations, import requirements,
+    market trends and business opportunities.
+    Prioritize recent and authoritative sources.
+  `.replace(/\s+/g, ' ').trim();
+
+  const response = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${tavilyApiKey}`
+    },
+    body: JSON.stringify({
+      query,
+      search_depth: 'basic',
+      topic: 'general',
+      max_results: 8,
+      include_answer: true,
+      include_raw_content: false
+    })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    console.error('Tavily API Error:', data);
+
+    throw new Error(
+      data.detail?.error ||
+      data.error ||
+      'Tavily market research failed.'
+    );
+  }
+
+  return {
+    answer: data.answer || '',
+    results: (data.results || []).map(result => ({
+      title: result.title,
+      url: result.url,
+      content: result.content,
+      score: result.score
+    }))
+  };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -36,9 +93,7 @@ const server = http.createServer(async (req, res) => {
         'Content-Type': 'text/html; charset=utf-8'
       });
 
-      if (req.method === 'HEAD') {
-        return res.end();
-      }
+      if (req.method === 'HEAD') return res.end();
 
       return res.end(fs.readFileSync(filePath));
     }
@@ -51,9 +106,15 @@ const server = http.createServer(async (req, res) => {
     // AI MARKET ANALYSIS
     if (req.method === 'POST' && url.pathname === '/api/analyze') {
 
-      if (!apiKey) {
+      if (!groqApiKey) {
         return send(res, 500, {
           error: 'GROQ_API_KEY is not configured in Render.'
+        });
+      }
+
+      if (!tavilyApiKey) {
+        return send(res, 500, {
+          error: 'TAVILY_API_KEY is not configured in Render.'
         });
       }
 
@@ -80,14 +141,38 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      // STEP 1: SEARCH REAL MARKET INFORMATION
+      console.log('Starting Tavily market research...');
+
+      let marketResearch;
+
+      try {
+        marketResearch = await searchMarket(input);
+        console.log(
+          `Tavily research completed: ${marketResearch.results.length} sources found.`
+        );
+      } catch (error) {
+        console.error('Market Research Error:', error);
+
+        return send(res, 502, {
+          error: 'Unable to retrieve market research.',
+          details: error.message
+        });
+      }
+
+      // STEP 2: PREPARE GROQ PROMPT
       const prompt = `
 You are a senior international market-entry consultant.
 
-Analyze the following business and market-entry information:
+Analyze the following business information:
 
 ${JSON.stringify(input, null, 2)}
 
-Provide a structured, professional market-entry assessment covering:
+REAL-TIME WEB RESEARCH FROM TAVILY:
+
+${JSON.stringify(marketResearch, null, 2)}
+
+Prepare a professional international market-entry assessment covering:
 
 1. Executive recommendation
 2. Target market attractiveness
@@ -98,20 +183,32 @@ Provide a structured, professional market-entry assessment covering:
 7. Localization recommendations
 8. Regulatory and operational risks
 9. Recommended market-entry mode
-10. A practical 90-day action plan
+10. Practical 90-day action plan
 
-IMPORTANT INSTRUCTIONS:
+RESEARCH AND ACCURACY RULES:
 
-- Be specific, clear, realistic and professional.
-- Clearly distinguish assumptions from verified facts.
-- Do not invent live statistics, sources or citations.
+- Use Tavily research results as supporting evidence.
+- Cite relevant sources using clickable Markdown links.
+- Distinguish verified information from assumptions.
+- Never invent statistics, sources, URLs or citations.
+- If information is unavailable, clearly state this.
+- Prioritize recent and authoritative information.
 - Explain the reasoning behind recommendations.
 - Highlight major commercial risks.
 - Provide actionable recommendations.
-- Use clear headings and bullet points.
+
+FORMATTING:
+
+- Use clear professional headings.
+- Use bullet points and tables where appropriate.
+- Include source links alongside relevant claims.
+- Make the report detailed, structured and suitable
+  for a business consulting presentation.
 `;
 
-      // CALL GROQ API
+      // STEP 3: SEND RESEARCH TO GROQ AI
+      console.log('Sending research to Groq AI...');
+
       const response = await fetch(
         'https://api.groq.com/openai/v1/chat/completions',
         {
@@ -119,15 +216,17 @@ IMPORTANT INSTRUCTIONS:
 
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
+            'Authorization': `Bearer ${groqApiKey}`
           },
 
           body: JSON.stringify({
-            model: model,
+            model,
+            temperature: 0.3,
             messages: [
               {
                 role: 'system',
-                content: 'You are a senior international market-entry strategy consultant.'
+                content:
+                  'You are a senior international market-entry strategy consultant. Produce evidence-based, commercially realistic analysis.'
               },
               {
                 role: 'user',
@@ -149,16 +248,17 @@ IMPORTANT INSTRUCTIONS:
         });
       }
 
-      // EXTRACT AI ANALYSIS
+      // STEP 4: EXTRACT ANALYSIS
       const analysis =
         data.choices?.[0]?.message?.content ||
         'No analysis generated.';
 
-      console.log('Groq AI analysis generated successfully.');
+      console.log('Expansion Intelligence analysis generated successfully.');
 
       return send(res, 200, {
         success: true,
-        analysis: analysis
+        analysis,
+        sources: marketResearch.results
       });
     }
 
@@ -177,6 +277,7 @@ IMPORTANT INSTRUCTIONS:
 // START SERVER
 server.listen(PORT, () => {
   console.log(`Expansion Intelligence running on port ${PORT}`);
-  console.log(`AI Provider: Groq`);
+  console.log('AI Provider: Groq');
   console.log(`AI Model: ${model}`);
+  console.log(`Tavily Search: ${tavilyApiKey ? 'Configured' : 'Missing'}`);
 });

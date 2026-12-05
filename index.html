@@ -55,8 +55,11 @@ async function runAI(){
   const payload={company:document.getElementById('company').value,homeMarket:document.getElementById('home').value,targetMarket:document.getElementById('target').value,budget:Number(document.getElementById('budget').value)||0,industry:document.getElementById('industry').value};
   btn.disabled=true;btn.textContent='Analyzing…';status.textContent='Connecting to configured AI service…';out.textContent='';
   try{const res=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await res.json();if(!res.ok)throw new Error(data.error||'Request failed');out.textContent=data.analysis;status.textContent='AI-generated qualitative analysis. Verify factual claims with current sources.';}
-  catch(err){status.textContent='AI connection not available. Start the server and configure OPENAI_API_KEY to enable this feature.';out.textContent='Your baseline prototype still works without AI. No API key is stored in this browser.';}
-  finally{btn.disabled=false;btn.textContent='Generate AI analysis →';}
+catch(err){
+  console.error('AI request failed:', err);
+  status.textContent = 'AI request failed: ' + (err.message || String(err));
+  out.textContent = 'Please check the server configuration and Render logs.';
+}  finally{btn.disabled=false;btn.textContent='Generate AI analysis →';}
 }
 </script>
 </body>

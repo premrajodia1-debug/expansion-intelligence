@@ -74,6 +74,7 @@ async function searchMarket(input) {
       title: clean(item.title || 'Research source', 240),
       url: item.url,
       content: clean(item.content || '', 1800),
+      publishedDate: clean(item.published_date || item.publishedDate || '', 40),
       score: item.score
     })).filter(item => typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
   };
@@ -92,7 +93,7 @@ Indicative expansion budget: ${Number(input.budget) || 0} ${clean(input.budgetCu
 RETRIEVED WEB RESEARCH
 ${JSON.stringify(research, null, 2)}
 
-Prepare a market-entry assessment specifically for this exact scenario. Do not reuse generic country rankings or assume that another country's market characteristics apply.
+Prepare a market-entry assessment specifically for this exact scenario. Do not reuse generic country rankings or assume that another country's market characteristics apply. Do not insert placeholders such as [Client Name], [Date], or invented client details. Refer to the business as the company/product named above. Do not invent a report date.
 
 Required sections:
 1. Executive recommendation: enter, test cautiously, defer, or reject, with reasons.
@@ -105,12 +106,17 @@ Required sections:
 8. Budget feasibility: explain what the stated budget could plausibly cover, without inventing precise costs.
 9. A practical 30/60/90-day validation plan.
 10. Key unanswered questions and a final go/no-go checklist.
+11. Indicative budget allocation: provide percentage ranges or qualitative priorities only when justified by the scenario; do not invent local supplier quotes or exact costs.
+12. Evidence register: distinguish sourced facts, consultant interpretation and assumptions; point out material gaps.
 
 EVIDENCE RULES
 - Make the target market and subsector central to every section.
 - Use only facts supported by the retrieved research. Never fabricate market sizes, growth rates, market shares, competitor data, laws, prices, dates or citations.
 - Cite claims with Markdown links using only URLs supplied in the research results.
 - Clearly label assumptions, directional observations and information that could not be verified.
+- Never describe a source as official or authoritative unless its publisher/domain supports that description.
+- Use publication dates only when supplied in the retrieved research; otherwise say the date is not available.
+- Do not claim that a source verifies a statement unless its retrieved content actually supports that statement.
 - If the research is thin or irrelevant, say so plainly and recommend specific validation steps.
 - Do not produce an arbitrary numerical attractiveness score or claim that this is a statistically validated ranking.
 - Keep the analysis commercially practical, balanced and suitable for a consulting report.`;

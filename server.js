@@ -1,283 +1,183 @@
-
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
 const PORT = process.env.PORT || 3000;
-
-// API CONFIGURATION
-const groqApiKey = process.env.GROQ_API_KEY;
-const tavilyApiKey = process.env.TAVILY_API_KEY;
-const model = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
+const GROQ_API_KEY = process.env.GROQ_API_KEY;
+const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 
 function send(res, status, payload, contentType = 'application/json; charset=utf-8') {
-  res.writeHead(status, { 'Content-Type': contentType });
+  res.writeHead(status, {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
   res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
 }
 
-// TAVILY WEB SEARCH
-async function searchMarket(input) {
-  const company = input.company || input.product || input.companyName || 'Business';
-  const home = input.homeMarket || input.home_market || 'Home market';
-  const target = input.targetMarket || input.target_market || 'Target market';
-  const industry = input.industry || 'General industry';
+async function readJson(req) {
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk.toString();
+    if (body.length > 1_000_000) throw Object.assign(new Error('Request body is too large.'), { status: 413 });
+  }
+  try { return JSON.parse(body || '{}'); }
+  catch { throw Object.assign(new Error('Invalid JSON request.'), { status: 400 }); }
+}
 
-  const query = `
-    Current market-entry research for ${company},
-    expanding from ${home} into ${target}.
-    Industry: ${industry}.
-    Find market size, consumer demand, competitors,
-    pricing, distribution, regulations, import requirements,
-    market trends and business opportunities.
-    Prioritize recent and authoritative sources.
-  `.replace(/\s+/g, ' ').trim();
+function clean(value, max = 180) {
+  return String(value ?? '').trim().replace(/[\u0000-\u001f]/g, ' ').slice(0, max);
+}
+
+async function searchMarket(input) {
+  const company = clean(input.company || input.product || 'Business', 160);
+  const home = clean(input.homeMarket || input.home_market || 'unspecified home market', 100);
+  const target = clean(input.targetMarket || input.target_market || 'unspecified target market', 100);
+  const industry = clean(input.industry || 'General industry', 180);
+  const budget = Number(input.budget) || 0;
+  const currency = clean(input.budgetCurrency || 'EUR', 8);
+  const query = [
+    `Current ${target} market-entry research for ${company}`,
+    `originating in ${home}; sector and subsector: ${industry}`,
+    'Find current market demand, customer preferences, market size where available, local competitors, price positioning, distribution channels, import duties, product standards, licensing and regulatory requirements.',
+    'Prioritize official government, trade-promotion, regulator, industry-association and reputable research sources. Include recent information and source URLs.',
+    `Expansion budget context: approximately ${budget} ${currency}.`
+  ].join(' ');
 
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${tavilyApiKey}`
+      'Authorization': `Bearer ${TAVILY_API_KEY}`
     },
     body: JSON.stringify({
       query,
       search_depth: 'basic',
       topic: 'general',
-      max_results: 8,
+      max_results: 10,
       include_answer: true,
       include_raw_content: false
-    })
+    }),
+    signal: AbortSignal.timeout(45000)
   });
-
   const data = await response.json();
-
   if (!response.ok) {
-    console.error('Tavily API Error:', data);
-
-    throw new Error(
-      data.detail?.error ||
-      data.error ||
-      'Tavily market research failed.'
-    );
+    console.error('Tavily API error:', data);
+    throw new Error(data.detail?.error || data.error || 'Market research search failed.');
   }
-
   return {
     answer: data.answer || '',
-    results: (data.results || []).map(result => ({
-      title: result.title,
-      url: result.url,
-      content: result.content,
-      score: result.score
-    }))
+    results: (data.results || []).map(item => ({
+      title: clean(item.title || 'Research source', 240),
+      url: item.url,
+      content: clean(item.content || '', 1800),
+      score: item.score
+    })).filter(item => typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
   };
+}
+
+function buildPrompt(input, research) {
+  return `You are a careful international market-entry consultant preparing a decision-support report for a business owner.
+
+SCENARIO
+Company/product: ${clean(input.company, 160)}
+Home market: ${clean(input.homeMarket, 100)}
+Target market: ${clean(input.targetMarket, 100)}
+Industry and subsector: ${clean(input.industry, 180)}
+Indicative expansion budget: ${Number(input.budget) || 0} ${clean(input.budgetCurrency || 'EUR', 8)}
+
+RETRIEVED WEB RESEARCH
+${JSON.stringify(research, null, 2)}
+
+Prepare a market-entry assessment specifically for this exact scenario. Do not reuse generic country rankings or assume that another country's market characteristics apply.
+
+Required sections:
+1. Executive recommendation: enter, test cautiously, defer, or reject, with reasons.
+2. Target-market demand and customer fit for this specific product category.
+3. Competitor and positioning landscape; name competitors only when supported by the research.
+4. Pricing and willingness-to-pay considerations; do not invent prices.
+5. Distribution and market-entry options suitable for the stated budget.
+6. Localization requirements, including language, product adaptation and marketing.
+7. Regulatory, import, labelling, tax and operational risks; distinguish confirmed requirements from items needing verification.
+8. Budget feasibility: explain what the stated budget could plausibly cover, without inventing precise costs.
+9. A practical 30/60/90-day validation plan.
+10. Key unanswered questions and a final go/no-go checklist.
+
+EVIDENCE RULES
+- Make the target market and subsector central to every section.
+- Use only facts supported by the retrieved research. Never fabricate market sizes, growth rates, market shares, competitor data, laws, prices, dates or citations.
+- Cite claims with Markdown links using only URLs supplied in the research results.
+- Clearly label assumptions, directional observations and information that could not be verified.
+- If the research is thin or irrelevant, say so plainly and recommend specific validation steps.
+- Do not produce an arbitrary numerical attractiveness score or claim that this is a statistically validated ranking.
+- Keep the analysis commercially practical, balanced and suitable for a consulting report.`;
 }
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, `http://${req.headers.host}`);
-
-    // HOMEPAGE
-    if (
-      (req.method === 'GET' || req.method === 'HEAD') &&
-      (url.pathname === '/' || url.pathname === '/index.html')
-    ) {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
       const filePath = path.join(__dirname, 'index.html');
-
-      if (!fs.existsSync(filePath)) {
-        return send(res, 500, 'index.html missing', 'text/plain; charset=utf-8');
-      }
-
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8'
-      });
-
+      if (!fs.existsSync(filePath)) return send(res, 500, 'index.html missing', 'text/plain; charset=utf-8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       if (req.method === 'HEAD') return res.end();
-
       return res.end(fs.readFileSync(filePath));
     }
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, 'OK', 'text/plain; charset=utf-8');
 
-    // HEALTH CHECK
-    if (req.method === 'GET' && url.pathname === '/health') {
-      return send(res, 200, 'OK', 'text/plain; charset=utf-8');
-    }
-
-    // AI MARKET ANALYSIS
     if (req.method === 'POST' && url.pathname === '/api/analyze') {
+      if (!GROQ_API_KEY) return send(res, 500, { error: 'GROQ_API_KEY is not configured in Render.' });
+      if (!TAVILY_API_KEY) return send(res, 500, { error: 'TAVILY_API_KEY is not configured in Render.' });
+      const input = await readJson(req);
+      for (const field of ['company', 'homeMarket', 'targetMarket', 'industry']) {
+        if (!clean(input[field], 200)) return send(res, 400, { error: `Please provide ${field}.` });
+      }
+      const budget = Number(input.budget);
+      if (!Number.isFinite(budget) || budget < 0) return send(res, 400, { error: 'Please provide a valid non-negative budget.' });
 
-      if (!groqApiKey) {
-        return send(res, 500, {
-          error: 'GROQ_API_KEY is not configured in Render.'
-        });
+      console.log(`Research request: ${input.homeMarket} → ${input.targetMarket} | ${input.industry}`);
+      const research = await searchMarket(input);
+      console.log(`Research completed: ${research.results.length} source results.`);
+      if (!research.results.length && !research.answer) {
+        return send(res, 502, { error: 'The research provider returned no usable results. Please try again.' });
       }
 
-      if (!tavilyApiKey) {
-        return send(res, 500, {
-          error: 'TAVILY_API_KEY is not configured in Render.'
-        });
-      }
-
-      // READ REQUEST BODY
-      let body = '';
-
-      for await (const chunk of req) {
-        body += chunk.toString();
-
-        if (body.length > 1_000_000) {
-          return send(res, 413, {
-            error: 'Request body is too large.'
-          });
-        }
-      }
-
-      let input;
-
-      try {
-        input = JSON.parse(body);
-      } catch {
-        return send(res, 400, {
-          error: 'Invalid JSON request.'
-        });
-      }
-
-      // STEP 1: SEARCH REAL MARKET INFORMATION
-      console.log('Starting Tavily market research...');
-
-      let marketResearch;
-
-      try {
-        marketResearch = await searchMarket(input);
-        console.log(
-          `Tavily research completed: ${marketResearch.results.length} sources found.`
-        );
-      } catch (error) {
-        console.error('Market Research Error:', error);
-
-        return send(res, 502, {
-          error: 'Unable to retrieve market research.',
-          details: error.message
-        });
-      }
-
-      // STEP 2: PREPARE GROQ PROMPT
-      const prompt = `
-You are a senior international market-entry consultant.
-
-Analyze the following business information:
-
-${JSON.stringify(input, null, 2)}
-
-REAL-TIME WEB RESEARCH FROM TAVILY:
-
-${JSON.stringify(marketResearch, null, 2)}
-
-Prepare a professional international market-entry assessment covering:
-
-1. Executive recommendation
-2. Target market attractiveness
-3. Customer and demand considerations
-4. Competitor landscape
-5. Pricing strategy
-6. Distribution strategy
-7. Localization recommendations
-8. Regulatory and operational risks
-9. Recommended market-entry mode
-10. Practical 90-day action plan
-
-RESEARCH AND ACCURACY RULES:
-
-- Use Tavily research results as supporting evidence.
-- Cite relevant sources using clickable Markdown links.
-- Distinguish verified information from assumptions.
-- Never invent statistics, sources, URLs or citations.
-- If information is unavailable, clearly state this.
-- Prioritize recent and authoritative information.
-- Explain the reasoning behind recommendations.
-- Highlight major commercial risks.
-- Provide actionable recommendations.
-
-FORMATTING:
-
-- Use clear professional headings.
-- Use bullet points and tables where appropriate.
-- Include source links alongside relevant claims.
-- Make the report detailed, structured and suitable
-  for a business consulting presentation.
-`;
-
-      // STEP 3: SEND RESEARCH TO GROQ AI
-      console.log('Sending research to Groq AI...');
-
-      const response = await fetch(
-        'https://api.groq.com/openai/v1/chat/completions',
-        {
-          method: 'POST',
-
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${groqApiKey}`
-          },
-
-          body: JSON.stringify({
-            model,
-            temperature: 0.3,
-            messages: [
-              {
-                role: 'system',
-                content:
-                  'You are a senior international market-entry strategy consultant. Produce evidence-based, commercially realistic analysis.'
-              },
-              {
-                role: 'user',
-                content: prompt
-              }
-            ]
-          })
-        }
-      );
-
-      const data = await response.json();
-
-      // HANDLE GROQ ERRORS
-      if (!response.ok) {
-        console.error('Groq API Error:', data);
-
-        return send(res, response.status, {
-          error: data.error?.message || 'Groq AI request failed.'
-        });
-      }
-
-      // STEP 4: EXTRACT ANALYSIS
-      const analysis =
-        data.choices?.[0]?.message?.content ||
-        'No analysis generated.';
-
-      console.log('Expansion Intelligence analysis generated successfully.');
-
-      return send(res, 200, {
-        success: true,
-        analysis,
-        sources: marketResearch.results
+      const prompt = buildPrompt(input, research);
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` },
+        body: JSON.stringify({
+          model: GROQ_MODEL,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: 'You are an evidence-led international market-entry consultant. Be precise, transparent about uncertainty, and never invent facts or citations.' },
+            { role: 'user', content: prompt }
+          ]
+        }),
+        signal: AbortSignal.timeout(90000)
       });
+      const data = await response.json();
+      if (!response.ok) {
+        console.error('Groq API error:', data);
+        return send(res, response.status, { error: data.error?.message || 'The AI analysis request failed.' });
+      }
+      const analysis = data.choices?.[0]?.message?.content;
+      if (!analysis) return send(res, 502, { error: 'The AI provider returned an empty report.' });
+      console.log('NEXORA evidence-led report generated.');
+      return send(res, 200, { success: true, analysis, sources: research.results, researchSummary: research.answer });
     }
-
-    // UNKNOWN ROUTE
     return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
-
   } catch (error) {
-    console.error('Server Error:', error);
-
-    return send(res, 500, {
-      error: error.message || 'Internal server error.'
-    });
+    console.error('Server error:', error);
+    return send(res, error.status || 500, { error: error.message || 'Internal server error.' });
   }
 });
 
-// START SERVER
 server.listen(PORT, () => {
-  console.log(`Expansion Intelligence running on port ${PORT}`);
-  console.log('AI Provider: Groq');
-  console.log(`AI Model: ${model}`);
-  console.log(`Tavily Search: ${tavilyApiKey ? 'Configured' : 'Missing'}`);
+  console.log(`NEXORA server listening on port ${PORT}`);
+  console.log(`Groq model: ${GROQ_MODEL}`);
+  console.log(`Tavily: ${TAVILY_API_KEY ? 'configured' : 'missing'}`);
 });

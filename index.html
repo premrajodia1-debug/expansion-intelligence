@@ -155,66 +155,93 @@ const CURRENCIES = [
 ];
 function populateCurrencies(){const select=document.getElementById('currency');CURRENCIES.forEach(([code,name,symbol])=>{const option=document.createElement('option');option.value=code;option.textContent=`${code} · ${name} (${symbol})`;select.appendChild(option);});select.value='EUR';}
 function selectedCurrency(){return document.getElementById('currency').value||'EUR';}
-function exportReport(){
+let html2PdfLoader = null;
+function loadHtml2Pdf(){
+  if(window.html2pdf) return Promise.resolve(window.html2pdf);
+  if(html2PdfLoader) return html2PdfLoader;
+  html2PdfLoader = new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+    script.onload=()=>window.html2pdf?resolve(window.html2pdf):reject(new Error('PDF library did not load'));
+    script.onerror=()=>reject(new Error('Could not load the PDF download library. Check your internet connection and try again.'));
+    document.head.appendChild(script);
+  });
+  return html2PdfLoader;
+}
+async function exportReport(){
   const results=document.getElementById('results');
   const output=document.getElementById('aiOutput');
+  const button=document.querySelector('.export-btn');
   if(!results || !output || !output.innerHTML.trim()){
     alert('Generate a market assessment before downloading the PDF.');
     return;
   }
-  const pdfWindow=window.open('', '_blank');
-  if(!pdfWindow){
-    alert('Please allow pop-ups for this website, then click Download PDF again.');
-    return;
+  const originalLabel=button?.textContent || 'Download PDF ↓';
+  if(button){button.disabled=true;button.textContent='Preparing PDF…';}
+  let pdfRoot;
+  try{
+    const html2pdf=await loadHtml2Pdf();
+    const report=results.cloneNode(true);
+    report.querySelectorAll('.export-btn,.report-actions').forEach(el=>el.remove());
+    const title=document.getElementById('resultTitle')?.textContent || 'Market-entry assessment';
+    const cleanTitle=title.replace(/[<>:"/\\|?*]+/g,'-').trim() || 'NEXORA-market-entry-assessment';
+    pdfRoot=document.createElement('main');
+    pdfRoot.className='nexora-pdf-export';
+    pdfRoot.innerHTML=`<div class="pdf-brand">NEXORA · GLOBAL MARKET INTELLIGENCE</div>${report.innerHTML}`;
+    const style=document.createElement('style');
+    style.textContent=`
+      .nexora-pdf-export{width:794px;box-sizing:border-box;padding:42px 48px;background:#fff;color:#172033;font:14px/1.55 Arial,Helvetica,sans-serif;}
+      .nexora-pdf-export *{box-sizing:border-box;max-width:100%;}
+      .nexora-pdf-export .panel{display:block!important;width:100%!important;margin:0 0 18px!important;padding:0!important;background:#fff!important;color:#172033!important;border:0!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important;}
+      .nexora-pdf-export .resulttop{display:block!important;margin:0 0 14px!important;}
+      .nexora-pdf-export .resulttop h2{font-size:25px!important;line-height:1.2;color:#111827!important;margin:0 0 12px!important;}
+      .nexora-pdf-export .pill{display:inline-block;color:#5146a5!important;background:#f1f0ff!important;border:1px solid #d9d5ff!important;padding:5px 9px;border-radius:20px;font-size:10px;}
+      .nexora-pdf-export #scenarioSummary{color:#526078!important;border-bottom:1px solid #dbe1eb;padding-bottom:12px;margin-bottom:10px;font-size:12px;}
+      .nexora-pdf-export #aiStatus{color:#64748b!important;font-size:11px;margin:0 0 14px;}
+      .nexora-pdf-export .ai-markdown{margin:0!important;color:#273449!important;font-size:12px!important;line-height:1.55!important;overflow:visible!important;overflow-wrap:anywhere!important;}
+      .nexora-pdf-export .ai-markdown h1,.nexora-pdf-export .ai-markdown h2,.nexora-pdf-export .ai-markdown h3,.nexora-pdf-export .ai-markdown h4{color:#172033!important;line-height:1.25!important;break-after:avoid;}
+      .nexora-pdf-export .ai-markdown h1{font-size:22px!important;margin:18px 0 9px!important;}
+      .nexora-pdf-export .ai-markdown h2{font-size:18px!important;margin:17px 0 8px!important;padding-bottom:5px;border-bottom:1px solid #e2e8f0;}
+      .nexora-pdf-export .ai-markdown h3{font-size:15px!important;margin:14px 0 6px!important;}
+      .nexora-pdf-export .ai-markdown p{margin:0 0 10px!important;}
+      .nexora-pdf-export .ai-markdown ul,.nexora-pdf-export .ai-markdown ol{padding-left:22px!important;margin:6px 0 12px!important;}
+      .nexora-pdf-export .ai-markdown strong{color:#111827!important;}
+      .nexora-pdf-export .ai-markdown a,.nexora-pdf-export .source-item a{color:#174ea6!important;text-decoration:underline!important;overflow-wrap:anywhere;}
+      .nexora-pdf-export .ai-markdown code{background:#f1f5f9!important;border:1px solid #dbe3ee!important;color:#26364d!important;}
+      .nexora-pdf-export .ai-markdown pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important;background:#f8fafc!important;border:1px solid #dbe3ee!important;color:#172033!important;padding:10px!important;}
+      .nexora-pdf-export .ai-markdown table{display:table!important;width:100%!important;max-width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;margin:12px 0 16px!important;font-size:10px!important;overflow:visible!important;border:1px solid #cbd5e1!important;}
+      .nexora-pdf-export .ai-markdown thead{display:table-header-group!important;background:#e8eefc!important;}
+      .nexora-pdf-export .ai-markdown tbody{display:table-row-group!important;}
+      .nexora-pdf-export .ai-markdown tr{break-inside:avoid!important;page-break-inside:avoid!important;}
+      .nexora-pdf-export .ai-markdown th,.nexora-pdf-export .ai-markdown td{min-width:0!important;width:auto!important;white-space:normal!important;overflow-wrap:anywhere!important;color:#273449!important;border:1px solid #d5dce7!important;padding:7px!important;text-align:left!important;vertical-align:top!important;}
+      .nexora-pdf-export .ai-markdown th{color:#172033!important;background:#e8eefc!important;font-weight:700!important;}
+      .nexora-pdf-export .source-item{background:#fff!important;border:1px solid #dbe1eb!important;border-radius:5px!important;padding:10px!important;margin:0 0 8px!important;break-inside:avoid!important;}
+      .nexora-pdf-export .source-item p,.nexora-pdf-export .source-domain,.nexora-pdf-export .source-date{color:#526078!important;font-size:10px!important;}
+      .nexora-pdf-export .disclaimer{color:#526078!important;border:1px solid #dbe1eb!important;padding:10px!important;margin-top:12px!important;font-size:10px!important;}
+      .nexora-pdf-export #sourcesPanel{break-before:page;page-break-before:always;}
+      .nexora-pdf-export #sourcesPanel h2{color:#172033!important;}
+    `;
+    pdfRoot.prepend(style);
+    pdfRoot.style.position='fixed';
+    pdfRoot.style.left='-10000px';
+    pdfRoot.style.top='0';
+    pdfRoot.style.zIndex='-1';
+    document.body.appendChild(pdfRoot);
+    await html2pdf().set({
+      margin:[8,8,10,8],
+      filename:`NEXORA-${cleanTitle.replace(/\s+/g,'-').slice(0,90)}.pdf`,
+      image:{type:'jpeg',quality:0.98},
+      html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollX:0,scrollY:0,windowWidth:890},
+      jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
+      pagebreak:{mode:['css','legacy'],avoid:['tr','.source-item','h1','h2','h3']}
+    }).from(pdfRoot).save();
+  }catch(error){
+    console.error('NEXORA PDF export failed:',error);
+    alert(`PDF download failed: ${error.message || 'Please try again.'}`);
+  }finally{
+    if(pdfRoot) pdfRoot.remove();
+    if(button){button.disabled=false;button.textContent=originalLabel;}
   }
-  const report=results.cloneNode(true);
-  report.querySelectorAll('.export-btn,.report-actions').forEach(el=>el.remove());
-  const title=document.getElementById('resultTitle')?.textContent || 'Market-entry assessment';
-  const cleanTitle=title.replace(/[<>:"/\\|?*]+/g,'-').trim();
-  const styles=`
-    @page{size:A4;margin:16mm 15mm 17mm}
-    *{box-sizing:border-box}
-    html,body{margin:0;padding:0;background:#fff!important;color:#172033!important;font-family:Arial,Helvetica,sans-serif!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    body{font-size:10pt;line-height:1.55}
-    .pdf-wrap{width:100%;max-width:none;margin:0;padding:0}
-    .pdf-brand{font-size:8pt;font-weight:700;letter-spacing:2px;color:#596783;border-bottom:2px solid #6c63d9;padding:0 0 8pt;margin:0 0 15pt}
-    .panel{display:block!important;width:100%!important;max-width:100%!important;margin:0 0 16pt!important;padding:0!important;background:#fff!important;color:#172033!important;border:0!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important}
-    .resulttop{display:block!important;margin:0 0 10pt!important}
-    .resulttop h2{font-size:21pt!important;line-height:1.18!important;color:#111827!important;margin:0 0 8pt!important}
-    .pill{display:inline-block!important;color:#4c469c!important;background:#f1f0ff!important;border:1px solid #d9d5ff!important;font-size:7pt!important;padding:4pt 7pt!important;border-radius:20pt}
-    #scenarioSummary{font-size:9pt!important;color:#526078!important;border-bottom:1px solid #dbe1eb;padding:0 0 9pt!important;margin:0 0 8pt!important}
-    #aiStatus{font-size:8pt!important;color:#64748b!important;margin:0 0 12pt!important}
-    .ai-markdown{margin:0!important;color:#273449!important;font-size:9.5pt!important;line-height:1.55!important;overflow:visible!important;overflow-wrap:anywhere!important;word-break:normal!important}
-    .ai-markdown h1,.ai-markdown h2,.ai-markdown h3,.ai-markdown h4{color:#172033!important;line-height:1.25!important;break-after:avoid-page;page-break-after:avoid}
-    .ai-markdown h1{font-size:18pt!important;margin:16pt 0 7pt!important}
-    .ai-markdown h2{font-size:14pt!important;margin:15pt 0 7pt!important;padding-bottom:4pt;border-bottom:1px solid #e2e8f0}
-    .ai-markdown h3{font-size:11.5pt!important;margin:12pt 0 5pt!important}
-    .ai-markdown p{margin:0 0 8pt!important;orphans:3;widows:3}
-    .ai-markdown ul,.ai-markdown ol{margin:5pt 0 9pt!important;padding-left:19pt!important}
-    .ai-markdown li{margin:3pt 0!important;orphans:2;widows:2}
-    .ai-markdown strong{color:#111827!important}
-    .ai-markdown a,.source-item a{color:#174ea6!important;text-decoration:underline!important;overflow-wrap:anywhere}
-    .ai-markdown code{background:#f1f5f9!important;border:1px solid #dbe3ee!important;color:#26364d!important}
-    .ai-markdown pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important;background:#f8fafc!important;border:1px solid #dbe3ee!important;color:#172033!important;padding:8pt!important}
-    .ai-markdown table{display:table!important;width:100%!important;max-width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;margin:10pt 0 14pt!important;font-size:8pt!important;overflow:visible!important;border:1px solid #cbd5e1!important;border-radius:0!important}
-    .ai-markdown thead{display:table-header-group!important;background:#eef2ff!important}
-    .ai-markdown tbody{display:table-row-group!important}
-    .ai-markdown tr{break-inside:avoid!important;page-break-inside:avoid!important}
-    .ai-markdown th,.ai-markdown td{width:auto!important;min-width:0!important;max-width:none!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;text-align:left!important;vertical-align:top!important;color:#273449!important;border:1px solid #d5dce7!important;padding:6pt!important}
-    .ai-markdown th{color:#172033!important;background:#eef2ff!important;font-weight:700!important}
-    #sourcesPanel{break-before:page;page-break-before:always}
-    #sourcesPanel h2{font-size:17pt!important;color:#172033!important;margin:0 0 6pt!important}
-    #sourcesPanel>.note{color:#64748b!important;font-size:8.5pt!important;margin:0 0 12pt!important}
-    .source-list{display:block!important}
-    .source-item{background:#fff!important;border:1px solid #dbe1eb!important;border-radius:5pt!important;padding:8pt 10pt!important;margin:0 0 7pt!important;break-inside:avoid!important}
-    .source-item a{font-size:9pt!important;color:#174ea6!important}
-    .source-item p,.source-domain,.source-date{color:#526078!important;font-size:7.5pt!important}
-    .disclaimer{display:block!important;color:#526078!important;border:1px solid #dbe1eb!important;padding:9pt!important;margin-top:12pt!important;font-size:7.5pt!important;break-inside:avoid!important}
-  `;
-  pdfWindow.addEventListener('load',()=>{pdfWindow.focus();setTimeout(()=>pdfWindow.print(),350);},{once:true});
-  pdfWindow.document.open();
-  pdfWindow.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHTML(cleanTitle)}</title><style>${styles}</style></head><body><main class="pdf-wrap"><div class="pdf-brand">NEXORA / GLOBAL MARKET INTELLIGENCE</div>${report.innerHTML}</main></body></html>`);
-  pdfWindow.document.close();
 }
 function formatBudget(amount){try{return new Intl.NumberFormat('en-US',{style:'currency',currency:selectedCurrency(),maximumFractionDigits:0}).format(amount);}catch{return `${selectedCurrency()} ${Number(amount).toLocaleString('en-US')}`;}}
 populateCountries();populateCurrencies();populateIndustries();

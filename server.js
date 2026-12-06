@@ -134,7 +134,8 @@ EVIDENCE RULES
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, \`http://\${req.headers.host || 'localhost'}\`);
+    c
+const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
     if ((req.method === 'GET' || req.method === 'HEAD') &&
         (url.pathname === '/' || url.pathname === '/index.html')) {

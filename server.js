@@ -174,7 +174,11 @@ const server = http.createServer(async (req, res) => {
           body: JSON.stringify({
             model: GROQ_MODEL,
             temperature: attempt === 1 ? 0.2 : 0.3,
-            max_completion_tokens: 3000,
+            max_completion_tokens: 6000,
+            // GPT-OSS may place internal reasoning in a separate field.
+            // Disable it so the API returns the user-facing report in content.
+            include_reasoning: false,
+            reasoning_effort: 'low',
             messages: [
               { role: 'system', content: 'You are an evidence-led international market-entry consultant. Be precise, transparent about uncertainty, and never invent facts or citations. Always return a complete text report in Markdown.' },
               { role: 'user', content: prompt }
@@ -227,7 +231,7 @@ const server = http.createServer(async (req, res) => {
             : '';
 
         if (analysis) break;
-        lastEmptyReason = `finish_reason=${data.choices?.[0]?.finish_reason || 'unknown'}`;
+        lastEmptyReason = `finish_reason=${data.choices?.[0]?.finish_reason || 'unknown'}, reasoning_chars=${String(message?.reasoning || '').length}`;
         console.warn(`Groq returned an empty report (attempt ${attempt}/2; ${lastEmptyReason}).`);
       }
 

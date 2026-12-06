@@ -41,10 +41,20 @@ async function searchMarket(input) {
   const currency = clean(input.budgetCurrency || 'EUR', 8);
 
   // Separate searches reduce the chance that broad queries return only generic trend articles.
+  const currentYear = new Date().getFullYear();
+  const industryLower = industry.toLowerCase();
+  const regulatoryFocus = /beauty|cosmetic|skincare|haircare|fragrance|personal care/.test(industryLower)
+    ? 'product safety, cosmetics classification, ingredient restrictions, labelling, import and marketing authorization'
+    : /food|beverage|agri|agriculture/.test(industryLower)
+      ? 'food safety, product standards, ingredient rules, labelling, import permits and customs'
+      : /software|technology|digital|ai|fintech|financial|payment|data/.test(industryLower)
+        ? 'market-specific licensing, data protection, cybersecurity, consumer protection and cross-border rules'
+        : 'sector-specific licensing, product standards, safety requirements, labelling, import permits and customs';
+
   const queries = [
-    `${target} ${industry} market size demand consumer trends ${new Date().getFullYear()} ${company}`,
-    `${target} ${industry} competitors brands pricing distribution channels ${company}`,
-    `${target} cosmetics import regulation product safety labelling registration official government ${home}`
+    `${target} ${industry} market size demand customer trends ${currentYear} ${company}`,
+    `${target} ${industry} competitors pricing distribution channels market entry ${company}`,
+    `${target} ${industry} ${regulatoryFocus} official government regulator ${home}`
   ];
 
   const searchOne = async (query) => {
@@ -80,7 +90,17 @@ async function searchMarket(input) {
     };
     if (!existing || candidate.score > existing.score || candidate.content.length > existing.content.length) byUrl.set(item.url, candidate);
   }
-  const results = [...byUrl.values()].sort((a,b) => b.score-a.score).slice(0, 10)
+  const preferredDomain = (url) => {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      return /\.gov(?:\.|$)|\.go\.[a-z.]+$|\.eu$/.test(host)
+        || /mhlw\.go\.jp|meti\.go\.jp|customs\.go\.jp|europa\.eu|who\.int|oecd\.org|worldbank\.org|trade\.gov/.test(host)
+        ? 1 : 0;
+    } catch { return 0; }
+  };
+  const results = [...byUrl.values()]
+    .sort((a,b) => (preferredDomain(b.url) - preferredDomain(a.url)) || (b.score-a.score))
+    .slice(0, 10)
     .map((item,index) => ({ ...item, sourceId: `S${index+1}` }));
   return { answer: '', results, queryCount: queries.length };
 }
@@ -126,6 +146,11 @@ STRICT EVIDENCE RULES
 - If a material claim has no supporting excerpt, label it “Not verified in retrieved sources” and turn it into a validation task.
 - Distinguish clearly between SOURCED FACT, ANALYST INTERPRETATION and ASSUMPTION. Do not present an assumption as evidence.
 - State publication date as “not supplied” when absent. Do not imply the research is exhaustive or independently audited.
+- Treat the current date as the report date, not as evidence that a source or market statistic is from that year.
+- In the 90-day plan, describe all actions as proposed future actions unless retrieved evidence explicitly confirms they have already happened.
+- In the final go/no-go checklist, use statuses such as “Not started”, “To verify” or “Pending” by default. Never mark an activity complete, claim an NDA was signed, a notification was accepted, a store was stocked, sales were achieved, or customer feedback was collected unless a retrieved source explicitly proves it for this client.
+- Reconcile every budget line arithmetically to the stated total. Clearly label each amount as sourced, illustrative estimate or unknown. Do not invent detailed costs to force a total to match the available budget.
+- Do not infer willingness to pay from general interest in a category. Treat price points and willingness-to-pay as hypotheses unless direct evidence supports them.
 - Avoid generic country praise and generic consulting filler. Tie every recommendation to this company, subsector, target market and budget.
 - No fabricated scoring model. If evidence is insufficient, make a conditional recommendation and explain what would change it.
 - End with a short source limitation note. Do not reproduce the source list; the application displays it separately.`;

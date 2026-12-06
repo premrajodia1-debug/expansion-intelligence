@@ -86,7 +86,7 @@ body{background:radial-gradient(ellipse at 12% -8%,rgba(103,91,220,.22),transpar
       <div class="panel empty" id="empty"><div class="big">✦</div><strong>Your market assessment will appear here</strong><p>Enter your business details and generate an assessment.</p></div>
       <div id="results" class="results">
         <div class="panel">
-          <div class="resulttop"><h2 id="resultTitle">Market-entry intelligence report</h2><div class="report-actions"><span class="pill">RESEARCH-BASED ANALYSIS</span><button type="button" class="export-btn" onclick="exportReport()">Download PDF ↓</button></div></div>
+          <div class="resulttop"><h2 id="resultTitle">Market-entry intelligence report</h2><div class="report-actions"><span class="pill">RESEARCH-BASED ANALYSIS</span><button type="button" class="export-btn" onclick="printReport()">Print / Save as PDF ↗</button><button type="button" class="export-btn" onclick="exportReport()">Download PDF ↓</button></div></div>
           <p id="scenarioSummary" class="note"></p>
           <div id="aiStatus" class="note" aria-live="polite"></div>
           <div id="aiOutput" class="ai-markdown" aria-live="polite"></div>
@@ -168,6 +168,11 @@ function loadHtml2Pdf(){
   });
   return html2PdfLoader;
 }
+function printReport(){
+  // Opens the browser's native print dialog; choose Save as PDF on Mac.
+  window.print();
+}
+
 async function exportReport(){
   const results=document.getElementById('results');
   const output=document.getElementById('aiOutput');

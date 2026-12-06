@@ -173,25 +173,48 @@ async function exportReport(){
   try{
     const clone=report.cloneNode(true);
     clone.classList.add('pdf-export');
-    clone.style.cssText='display:block;width:794px;max-width:794px;margin:0;padding:0;background:#ffffff;color:#172033;';
+    // A4 width is 210 mm. With 10 mm margins on each side, the printable
+    // width is 190 mm (about 718 CSS px at 96 dpi). Matching this width
+    // prevents html2canvas from cropping the left/right edges.
+    clone.style.cssText='display:block!important;width:718px!important;min-width:0!important;max-width:718px!important;margin:0!important;padding:0!important;overflow:visible!important;background:#080d1b!important;color:#eef3ff!important;';
     clone.querySelectorAll('.report-actions').forEach(el=>el.remove());
     const pdfStyle=document.createElement('style');
     pdfStyle.textContent=`
-      .pdf-export,.pdf-export *{box-sizing:border-box!important;font-family:Arial,Helvetica,sans-serif!important}
-      .pdf-export{background:#fff!important;color:#172033!important;font-size:12px!important;line-height:1.55!important}
-      .pdf-export .panel{background:#fff!important;color:#172033!important;border:1px solid #dbe2ec!important;border-radius:8px!important;box-shadow:none!important;padding:22px!important;margin:0 0 16px!important;backdrop-filter:none!important}
-      .pdf-export h1,.pdf-export h2,.pdf-export h3,.pdf-export h4{color:#172033!important;break-after:avoid!important}
-      .pdf-export .note,.pdf-export p,.pdf-export li,.pdf-export td{color:#334155!important}
-      .pdf-export strong,.pdf-export th{color:#172033!important}
-      .pdf-export .ai-markdown{color:#273449!important;font-size:11px!important;line-height:1.6!important;overflow:visible!important}
-      .pdf-export .ai-markdown h1{font-size:20px!important}.pdf-export .ai-markdown h2{font-size:16px!important}.pdf-export .ai-markdown h3{font-size:13px!important}
-      .pdf-export .ai-markdown table{display:table!important;width:100%!important;overflow:visible!important;border-collapse:collapse!important;font-size:9px!important}
-      .pdf-export .ai-markdown th,.pdf-export .ai-markdown td{min-width:0!important;white-space:normal!important;border:1px solid #d5dce7!important;padding:6px!important;color:#273449!important}
-      .pdf-export .ai-markdown pre,.pdf-export .ai-markdown code{background:#f1f5f9!important;color:#273449!important;border:1px solid #dbe2ea!important;white-space:pre-wrap!important}
+      .pdf-export,.pdf-export *{box-sizing:border-box!important;font-family:Arial,Helvetica,sans-serif!important;max-width:100%}
+      .pdf-export{width:718px!important;min-width:0!important;max-width:718px!important;overflow:visible!important;background:#080d1b!important;color:#eef3ff!important;font-size:12px!important;line-height:1.55!important;letter-spacing:0!important}
+      .pdf-export>.panel{display:block!important;width:100%!important;min-width:0!important;background:linear-gradient(145deg,#131d32,#0c1322)!important;color:#eef3ff!important;border:1px solid #344565!important;border-radius:12px!important;box-shadow:none!important;padding:22px!important;margin:0 0 16px!important;overflow:visible!important;backdrop-filter:none!important}
+      .pdf-export .resulttop{display:block!important;margin:0 0 14px!important}
+      .pdf-export .resulttop h2,.pdf-export h1,.pdf-export h2,.pdf-export h3,.pdf-export h4{color:#f4f7ff!important;break-after:avoid!important;page-break-after:avoid!important;overflow-wrap:anywhere}
+      .pdf-export .resulttop h2{font-size:22px!important;line-height:1.25!important;margin:0 0 10px!important}
+      .pdf-export .note,.pdf-export p,.pdf-export li,.pdf-export td{color:#c6d2e8!important}
+      .pdf-export strong{color:#ffffff!important}
+      .pdf-export .pill{display:inline-block!important;color:#c9c4ff!important;background:#28234c!important;border:1px solid #6558b9!important}
+      .pdf-export #scenarioSummary{color:#aab8d2!important;border-bottom:1px solid #344565!important;padding:0 0 10px!important;margin:0 0 10px!important}
+      .pdf-export #aiStatus{color:#aab8d2!important;margin:0 0 14px!important}
+      .pdf-export .ai-markdown{display:block!important;width:100%!important;min-width:0!important;margin:0!important;color:#d4def4!important;font-size:11px!important;line-height:1.62!important;overflow:visible!important;overflow-wrap:anywhere!important;word-break:normal!important}
+      .pdf-export .ai-markdown h1{font-size:20px!important;margin:17px 0 9px!important}
+      .pdf-export .ai-markdown h2{font-size:16px!important;margin:18px 0 8px!important;padding-bottom:5px!important;border-bottom:1px solid #344565!important}
+      .pdf-export .ai-markdown h3{font-size:13px!important;margin:14px 0 7px!important}
+      .pdf-export .ai-markdown p{margin:0 0 10px!important;orphans:3;widows:3}
+      .pdf-export .ai-markdown ul,.pdf-export .ai-markdown ol{margin:6px 0 12px!important;padding-left:22px!important}
+      .pdf-export .ai-markdown li{margin:4px 0!important;padding-left:2px!important}
+      .pdf-export .ai-markdown a,.pdf-export .source-item a{color:#83d9ce!important;text-decoration:underline!important;overflow-wrap:anywhere!important}
+      .pdf-export .ai-markdown code,.pdf-export .ai-markdown pre{background:#0b1428!important;color:#dce7ff!important;border:1px solid #344565!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important}
+      .pdf-export .ai-markdown table{display:table!important;width:100%!important;max-width:100%!important;min-width:0!important;table-layout:fixed!important;border-collapse:collapse!important;margin:12px 0 16px!important;font-size:9px!important;overflow:visible!important;border:1px solid #405477!important;border-radius:0!important;break-inside:auto!important}
+      .pdf-export .ai-markdown thead{display:table-header-group!important;background:#293b61!important}
+      .pdf-export .ai-markdown tr{break-inside:avoid!important;page-break-inside:avoid!important}
+      .pdf-export .ai-markdown th,.pdf-export .ai-markdown td{width:auto!important;min-width:0!important;max-width:none!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;border:1px solid #405477!important;padding:7px 8px!important;color:#dce6f8!important;vertical-align:top!important}
+      .pdf-export .ai-markdown th{background:#293b61!important;color:#ffffff!important;font-weight:700!important}
+      .pdf-export .ai-markdown tbody tr:nth-child(even){background:#131f35!important}
+      .pdf-export .ai-markdown tbody tr:nth-child(odd){background:#0d1729!important}
       .pdf-export #sourcesPanel{break-before:page!important;page-break-before:always!important}
-      .pdf-export .source-item{background:#fff!important;border:1px solid #dbe2ea!important;border-radius:5px!important;padding:10px!important;margin:0 0 8px!important;break-inside:avoid!important}
-      .pdf-export .source-item a{color:#174ea6!important;font-size:10px!important}.pdf-export .source-item p,.pdf-export .source-domain,.pdf-export .source-date{color:#526078!important;font-size:9px!important}
-      .pdf-export .disclaimer{display:block!important;color:#526078!important;border:1px solid #dbe2ea!important;padding:10px!important;margin-top:12px!important;font-size:9px!important}
+      .pdf-export #sourcesPanel h2{color:#f4f7ff!important;margin:0 0 8px!important}
+      .pdf-export #sourcesPanel>.note{color:#aab8d2!important;font-size:10px!important;margin:0 0 12px!important}
+      .pdf-export .source-list{display:block!important;width:100%!important}
+      .pdf-export .source-item{width:100%!important;background:#101b30!important;color:#d4def4!important;border:1px solid #344565!important;border-radius:7px!important;padding:10px 12px!important;margin:0 0 9px!important;break-inside:avoid!important}
+      .pdf-export .source-item a{color:#91b7ff!important;font-size:10px!important}
+      .pdf-export .source-item p,.pdf-export .source-domain,.pdf-export .source-date{color:#aab8d2!important;font-size:9px!important}
+      .pdf-export .disclaimer{display:block!important;color:#aab8d2!important;background:#0d1729!important;border:1px solid #344565!important;padding:10px!important;margin-top:12px!important;font-size:9px!important;break-inside:avoid!important}
     `;
     clone.prepend(pdfStyle);
     const company=(document.getElementById('company')?.value||'Market-Entry').trim();
@@ -200,10 +223,10 @@ async function exportReport(){
     await window.html2pdf().set({
       margin:[10,10,12,10],
       filename:`${safeName||'NEXORA-Market-Entry-Assessment'}.pdf`,
-      image:{type:'jpeg',quality:0.97},
-      html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false,windowWidth:1000},
-      jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-      pagebreak:{mode:['css','legacy'],avoid:['.source-item','table tr']}
+      image:{type:'jpeg',quality:0.98},
+      html2canvas:{scale:2,useCORS:true,backgroundColor:'#080d1b',logging:false,windowWidth:718,scrollX:0,scrollY:0},
+      jsPDF:{unit:'mm',format:'a4',orientation:'portrait',compress:true},
+      pagebreak:{mode:['css','legacy'],avoid:['.source-item','table tr','h1','h2','h3']}
     }).from(clone).save();
   }catch(error){
     console.error('NEXORA PDF export failed:',error);

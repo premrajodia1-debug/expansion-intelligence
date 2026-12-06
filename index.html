@@ -11,7 +11,7 @@
 @media(max-width:850px){.layout{grid-template-columns:1fr}.scoregrid{grid-template-columns:1fr 1fr}.top{align-items:flex-start}.cards{grid-template-columns:1fr}}@media(max-width:480px){.wrap{padding:22px 14px}.panel{padding:17px}.scoregrid{grid-template-columns:1fr}}
 
 .ai-markdown{margin-top:16px;color:#d4def4;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
-.source-list{display:grid;gap:10px}.source-item{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0c1425}.source-item a{color:#aebaff;font-size:13px;font-weight:700;text-decoration:none}.source-item a:hover{text-decoration:underline}.source-item p{color:var(--muted);font-size:11px;line-height:1.55;margin:6px 0 0}.source-domain{font-size:10px;color:#71d9c1;margin-top:5px}.source-date{font-size:10px;color:#aab7d1;margin-top:5px}.report-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.export-btn{border:1px solid #53658b;background:#182541;color:#eaf0ff;border-radius:9px;padding:9px 12px;font-size:11px;font-weight:750;cursor:pointer}.export-btn:hover{border-color:#9a8cff;background:#202e4d}.results{display:none;gap:18px}
+.inline-citation{color:#8edfd0;font-weight:800;text-decoration:underline;text-underline-offset:2px}.citation-missing{color:#ff9b9b;font-weight:700}.source-list{display:grid;gap:10px}.source-item{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0c1425}.source-item a{color:#aebaff;font-size:13px;font-weight:700;text-decoration:none}.source-item a:hover{text-decoration:underline}.source-item p{color:var(--muted);font-size:11px;line-height:1.55;margin:6px 0 0}.source-domain{font-size:10px;color:#71d9c1;margin-top:5px}.source-date{font-size:10px;color:#aab7d1;margin-top:5px}.report-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.export-btn{border:1px solid #53658b;background:#182541;color:#eaf0ff;border-radius:9px;padding:9px 12px;font-size:11px;font-weight:750;cursor:pointer}.export-btn:hover{border-color:#9a8cff;background:#202e4d}.results{display:none;gap:18px}
 .ai-markdown h1,.ai-markdown h2,.ai-markdown h3,.ai-markdown h4{color:var(--text);line-height:1.35;margin:22px 0 10px}
 .ai-markdown h1{font-size:22px}.ai-markdown h2{font-size:18px}.ai-markdown h3{font-size:15px}.ai-markdown h4{font-size:14px}
 .ai-markdown p{margin:0 0 13px}.ai-markdown ul,.ai-markdown ol{margin:6px 0 16px;padding-left:24px}
@@ -94,7 +94,7 @@ body{background:radial-gradient(ellipse at 12% -8%,rgba(103,91,220,.22),transpar
         </div>
         <div class="panel" id="sourcesPanel">
           <h2>Research sources</h2>
-          <p class="note">Web sources retrieved for this specific scenario. Open them to verify claims and publication dates.</p>
+          <p class="note">Each source has an ID used by inline citations. Open the original page to verify the evidence and publication date.</p>
           <div id="sourceList" class="source-list"></div>
         </div>
         <div class="disclaimer">Decision-support prototype. NEXORA summarizes retrieved web research; it does not independently audit sources, guarantee data accuracy, or replace local legal, tax, regulatory or financial advice. Confirm material facts before investing.</div>
@@ -219,6 +219,8 @@ populateCountries();populateCurrencies();populateIndustries();
 // The report is now generated from the selected scenario and retrieved research.
 // No generic fallback scores are presented as country-specific evidence.
 
+let activeSources = [];
+
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, char => ({
     '&': '&amp;',
@@ -236,6 +238,12 @@ function formatInlineMarkdown(value) {
   text = text.replace(/__(.+?)__/g, '<strong>$1</strong>');
   text = text.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
   text = text.replace(/(^|[^_])_([^_]+)_(?!_)/g, '$1<em>$2</em>');
+  // Convert model citation tokens into links to the matching retrieved source card.
+  text = text.replace(/\[(S\d+)\]/g, (match, sourceId) => {
+    const source = activeSources.find(item => item.sourceId === sourceId);
+    if (!source || !/^https?:\/\//i.test(source.url || '')) return `<span class="citation-missing">[${sourceId}?]</span>`;
+    return `<a class="inline-citation" href="#source-${sourceId}" title="Open ${escapeHTML(source.title || sourceId)}">[${sourceId}]</a>`;
+  });
   return text;
 }
 
@@ -413,22 +421,24 @@ async function runAI(){
     try{data=await res.json();}catch{throw new Error('The server returned an unreadable response. Check the Render logs.');}
     if(!res.ok)throw new Error(data.error||data.details||`Request failed (${res.status})`);
     if(!data.analysis)throw new Error('The AI service returned an empty report.');
-    out.innerHTML=renderMarkdown(data.analysis);
     const sources=Array.isArray(data.sources)?data.sources:[];
+    activeSources=sources.map((source,index)=>({...source,sourceId:source.sourceId||`S${index+1}`}));
+    out.innerHTML=renderMarkdown(data.analysis);
     if(sources.length){
       sources.forEach((source,index)=>{
         if(!source.url)return;
         let parsed;try{parsed=new URL(source.url);}catch{return;}
         if(!['http:','https:'].includes(parsed.protocol))return;
-        const item=document.createElement('article');item.className='source-item';
-        const link=document.createElement('a');link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent=`${index+1}. ${source.title||parsed.hostname}`;
+        const sourceId=source.sourceId||`S${index+1}`;
+        const item=document.createElement('article');item.className='source-item';item.id=`source-${sourceId}`;
+        const link=document.createElement('a');link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent=`[${sourceId}] ${source.title||parsed.hostname}`;
         const domain=document.createElement('div');domain.className='source-domain';domain.textContent=parsed.hostname;
         const date=document.createElement('div');date.className='source-date';date.textContent=source.publishedDate?`Published: ${source.publishedDate}`:'Publication date not provided by source';
         const summary=document.createElement('p');summary.textContent=source.content||'';
         item.append(link,domain,date);if(summary.textContent)item.append(summary);sourceList.append(item);
       });
     }
-    status.textContent=`Research complete · ${sources.length} source result(s) retrieved. Review the links and verify important claims.`;
+    status.textContent=`Research complete · ${sources.length} sources retrieved across 3 focused searches. Inline [S#] citations link to the source register below.`;
   }catch(err){
     console.error('NEXORA research failed:',err);
     status.textContent='Research could not be completed: '+(err.message||String(err));

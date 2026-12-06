@@ -57,7 +57,7 @@ async function searchMarket(input) {
       query,
       search_depth: 'basic',
       topic: 'general',
-      max_results: 10,
+      max_results: 8,
       include_answer: true,
       include_raw_content: false
     }),
@@ -73,7 +73,7 @@ async function searchMarket(input) {
     results: (data.results || []).map(item => ({
       title: clean(item.title || 'Research source', 240),
       url: item.url,
-      content: clean(item.content || '', 1800),
+      content: clean(item.content || '', 900),
       publishedDate: clean(item.published_date || item.publishedDate || '', 40),
       score: item.score
     })).filter(item => typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
@@ -81,7 +81,17 @@ async function searchMarket(input) {
 }
 
 function buildPrompt(input, research) {
-  return `You are a careful international market-entry consultant preparing a decision-support report for a business owner.
+  // Keep the model input compact: Groq TPM limits count both prompt and completion tokens.
+  const compactResearch = {
+    answer: clean(research.answer || '', 900),
+    results: (research.results || []).slice(0, 5).map(item => ({
+      title: clean(item.title, 140),
+      url: item.url,
+      content: clean(item.content, 650),
+      publishedDate: clean(item.publishedDate, 30)
+    }))
+  };
+  return `You are a careful international market-entry consultant preparing a concise, evidence-led decision-support report for a business owner.
 
 SCENARIO
 Company/product: ${clean(input.company, 160)}
@@ -91,9 +101,9 @@ Industry and subsector: ${clean(input.industry, 180)}
 Indicative expansion budget: ${Number(input.budget) || 0} ${clean(input.budgetCurrency || 'EUR', 8)}
 
 RETRIEVED WEB RESEARCH
-${JSON.stringify(research, null, 2)}
+${JSON.stringify(compactResearch)}
 
-Prepare a market-entry assessment specifically for this exact scenario. Do not reuse generic country rankings or assume that another country's market characteristics apply. Do not insert placeholders such as [Client Name], [Date], or invented client details. Refer to the business as the company/product named above. Do not invent a report date.
+Prepare a concise market-entry assessment specifically for this exact scenario. Aim for 1,200–1,600 words maximum. Do not reuse generic country rankings or assume that another country's market characteristics apply. Do not insert placeholders such as [Client Name], [Date], or invented client details. Refer to the business as the company/product named above. Do not invent a report date.
 
 Required sections:
 1. Executive recommendation: enter, test cautiously, defer, or reject, with reasons.
@@ -164,7 +174,7 @@ const server = http.createServer(async (req, res) => {
           body: JSON.stringify({
             model: GROQ_MODEL,
             temperature: attempt === 1 ? 0.2 : 0.3,
-            max_completion_tokens: 6000,
+            max_completion_tokens: 3000,
             messages: [
               { role: 'system', content: 'You are an evidence-led international market-entry consultant. Be precise, transparent about uncertainty, and never invent facts or citations. Always return a complete text report in Markdown.' },
               { role: 'user', content: prompt }
@@ -183,8 +193,29 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (!response.ok) {
+          const apiMessage = data.error?.message || 'The AI analysis request failed.';
           console.error('Groq API error:', data);
-          return send(res, response.status, { error: data.error?.message || 'The AI analysis request failed.' });
+
+          // A TPM 429 is often temporary. Wait for the provider's suggested
+          // interval (capped at 40 seconds), then retry once with the compact prompt.
+          if (response.status === 429 && attempt === 1) {
+            const retryMatch = apiMessage.match(/try again in ([0-9.]+)s/i);
+            const retryAfterHeader = Number(response.headers.get('retry-after'));
+            const waitSeconds = Math.min(40, Math.max(2,
+              Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+                ? retryAfterHeader
+                : retryMatch ? Math.ceil(Number(retryMatch[1])) : 20
+            ));
+            console.warn(`Groq rate limit reached. Retrying once in ${waitSeconds} seconds.`);
+            await new Promise(resolve => setTimeout(resolve, waitSeconds * 1000));
+            continue;
+          }
+
+          return send(res, response.status, {
+            error: response.status === 429
+              ? `Groq is temporarily rate-limited. Please wait a minute and try again. Details: ${apiMessage}`
+              : apiMessage
+          });
         }
 
         const message = data.choices?.[0]?.message;

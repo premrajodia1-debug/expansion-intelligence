@@ -190,8 +190,8 @@ async function exportReport(){
     pdfRoot.innerHTML=`<div class="pdf-brand">NEXORA · GLOBAL MARKET INTELLIGENCE</div>${report.innerHTML}`;
     const style=document.createElement('style');
     style.textContent=`
-      .nexora-pdf-export{width:794px;box-sizing:border-box;padding:42px 48px;background:#fff;color:#172033;font:14px/1.55 Arial,Helvetica,sans-serif;}
-      .nexora-pdf-export *{box-sizing:border-box;max-width:100%;}
+      .nexora-pdf-export{display:block!important;width:794px!important;min-height:1122px;box-sizing:border-box;padding:42px 48px;background:#fff!important;color:#172033!important;font:14px/1.55 Arial,Helvetica,sans-serif;}
+      .nexora-pdf-export *{box-sizing:border-box;max-width:100%;}.nexora-pdf-export #results{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:0!important;visibility:visible!important;height:auto!important;overflow:visible!important;}.nexora-pdf-export #results>.panel{display:block!important;width:100%!important;visibility:visible!important;}
       .nexora-pdf-export .panel{display:block!important;width:100%!important;margin:0 0 18px!important;padding:0!important;background:#fff!important;color:#172033!important;border:0!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important;}
       .nexora-pdf-export .resulttop{display:block!important;margin:0 0 14px!important;}
       .nexora-pdf-export .resulttop h2{font-size:25px!important;line-height:1.2;color:#111827!important;margin:0 0 12px!important;}
@@ -222,16 +222,25 @@ async function exportReport(){
       .nexora-pdf-export #sourcesPanel h2{color:#172033!important;}
     `;
     pdfRoot.prepend(style);
+    // Keep the export node inside the viewport: html2canvas can render an
+    // off-screen or display:none clone as a completely blank page.
     pdfRoot.style.position='fixed';
-    pdfRoot.style.left='-10000px';
+    pdfRoot.style.left='0';
     pdfRoot.style.top='0';
-    pdfRoot.style.zIndex='-1';
+    pdfRoot.style.width='794px';
+    pdfRoot.style.maxWidth='794px';
+    pdfRoot.style.zIndex='2147483647';
+    pdfRoot.style.pointerEvents='none';
     document.body.appendChild(pdfRoot);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if(pdfRoot.getBoundingClientRect().width < 700 || !pdfRoot.querySelector('#aiOutput')?.textContent?.trim()) {
+      throw new Error('The report content is not visible to the PDF renderer. Please regenerate the report and try again.');
+    }
     await html2pdf().set({
       margin:[8,8,10,8],
       filename:`NEXORA-${cleanTitle.replace(/\s+/g,'-').slice(0,90)}.pdf`,
       image:{type:'jpeg',quality:0.98},
-      html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollX:0,scrollY:0,windowWidth:890},
+      html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollX:0,scrollY:0,windowWidth:794,windowHeight:1122,logging:false},
       jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
       pagebreak:{mode:['css','legacy'],avoid:['tr','.source-item','h1','h2','h3']}
     }).from(pdfRoot).save();

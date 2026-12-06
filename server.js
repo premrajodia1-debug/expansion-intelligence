@@ -1,4 +1,3 @@
-
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,15 +22,10 @@ async function readJson(req) {
   let body = '';
   for await (const chunk of req) {
     body += chunk.toString();
-    if (body.length > 1_000_000) {
-      throw Object.assign(new Error('Request body is too large.'), { status: 413 });
-    }
+    if (body.length > 1_000_000) throw Object.assign(new Error('Request body is too large.'), { status: 413 });
   }
-  try {
-    return JSON.parse(body || '{}');
-  } catch {
-    throw Object.assign(new Error('Invalid JSON request.'), { status: 400 });
-  }
+  try { return JSON.parse(body || '{}'); }
+  catch { throw Object.assign(new Error('Invalid JSON request.'), { status: 400 }); }
 }
 
 function clean(value, max = 180) {
@@ -45,7 +39,6 @@ async function searchMarket(input) {
   const industry = clean(input.industry || 'General industry', 180);
   const budget = Number(input.budget) || 0;
   const currency = clean(input.budgetCurrency || 'EUR', 8);
-
   const query = [
     `Current ${target} market-entry research for ${company}`,
     `originating in ${home}; sector and subsector: ${industry}`,
@@ -70,14 +63,11 @@ async function searchMarket(input) {
     }),
     signal: AbortSignal.timeout(45000)
   });
-
   const data = await response.json();
-
   if (!response.ok) {
     console.error('Tavily API error:', data);
     throw new Error(data.detail?.error || data.error || 'Market research search failed.');
   }
-
   return {
     answer: data.answer || '',
     results: (data.results || []).map(item => ({
@@ -134,166 +124,97 @@ EVIDENCE RULES
 
 const server = http.createServer(async (req, res) => {
   try {
-    c
-const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-
-    if ((req.method === 'GET' || req.method === 'HEAD') &&
-        (url.pathname === '/' || url.pathname === '/index.html')) {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
       const filePath = path.join(__dirname, 'index.html');
-
-      if (!fs.existsSync(filePath)) {
-        return send(res, 500, 'index.html missing', 'text/plain; charset=utf-8');
-      }
-
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store'
-      });
-
+      if (!fs.existsSync(filePath)) return send(res, 500, 'index.html missing', 'text/plain; charset=utf-8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       if (req.method === 'HEAD') return res.end();
       return res.end(fs.readFileSync(filePath));
     }
-
-    if (req.method === 'GET' && url.pathname === '/health') {
-      return send(res, 200, 'OK', 'text/plain; charset=utf-8');
-    }
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, 'OK', 'text/plain; charset=utf-8');
 
     if (req.method === 'POST' && url.pathname === '/api/analyze') {
-      if (!GROQ_API_KEY) {
-        return send(res, 500, { error: 'GROQ_API_KEY is not configured in Render.' });
-      }
-
-      if (!TAVILY_API_KEY) {
-        return send(res, 500, { error: 'TAVILY_API_KEY is not configured in Render.' });
-      }
-
+      if (!GROQ_API_KEY) return send(res, 500, { error: 'GROQ_API_KEY is not configured in Render.' });
+      if (!TAVILY_API_KEY) return send(res, 500, { error: 'TAVILY_API_KEY is not configured in Render.' });
       const input = await readJson(req);
-
       for (const field of ['company', 'homeMarket', 'targetMarket', 'industry']) {
-        if (!clean(input[field], 200)) {
-          return send(res, 400, { error: \`Please provide \${field}.\` });
-        }
+        if (!clean(input[field], 200)) return send(res, 400, { error: `Please provide ${field}.` });
       }
-
       const budget = Number(input.budget);
+      if (!Number.isFinite(budget) || budget < 0) return send(res, 400, { error: 'Please provide a valid non-negative budget.' });
 
-      if (!Number.isFinite(budget) || budget < 0) {
-        return send(res, 400, { error: 'Please provide a valid non-negative budget.' });
-      }
-
-      console.log(\`Research request: \${input.homeMarket} → \${input.targetMarket} | \${input.industry}\`);
-
+      console.log(`Research request: ${input.homeMarket} → ${input.targetMarket} | ${input.industry}`);
       const research = await searchMarket(input);
-      console.log(\`Research completed: \${research.results.length} source results.\`);
-
+      console.log(`Research completed: ${research.results.length} source results.`);
       if (!research.results.length && !research.answer) {
-        return send(res, 502, {
-          error: 'The research provider returned no usable results. Please try again.'
-        });
+        return send(res, 502, { error: 'The research provider returned no usable results. Please try again.' });
       }
 
       const prompt = buildPrompt(input, research);
       let analysis = '';
       let lastEmptyReason = 'No text content was returned.';
 
-      // Automatically retry once if Groq returns an empty report.
+      // Groq can occasionally return a successful HTTP response with an empty
+      // message. Retry once automatically so users do not need to click twice.
       for (let attempt = 1; attempt <= 2; attempt++) {
-        const response = await fetch(
-          'https://api.groq.com/openai/v1/chat/completions',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': \`Bearer \${GROQ_API_KEY}\`
-            },
-            body: JSON.stringify({
-              model: GROQ_MODEL,
-              temperature: attempt === 1 ? 0.2 : 0.3,
-              max_completion_tokens: 6000,
-              messages: [
-                {
-                  role: 'system',
-                  content: 'You are an evidence-led international market-entry consultant. Be precise, transparent about uncertainty, and never invent facts or citations. Always return a complete text report in Markdown.'
-                },
-                { role: 'user', content: prompt }
-              ]
-            }),
-            signal: AbortSignal.timeout(90000)
-          }
-        );
+        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` },
+          body: JSON.stringify({
+            model: GROQ_MODEL,
+            temperature: attempt === 1 ? 0.2 : 0.3,
+            max_completion_tokens: 6000,
+            messages: [
+              { role: 'system', content: 'You are an evidence-led international market-entry consultant. Be precise, transparent about uncertainty, and never invent facts or citations. Always return a complete text report in Markdown.' },
+              { role: 'user', content: prompt }
+            ]
+          }),
+          signal: AbortSignal.timeout(90000)
+        });
 
         let data;
-
         try {
           data = await response.json();
         } catch {
-          console.error(\`Groq returned invalid JSON on attempt \${attempt}.\`);
-
-          if (attempt === 2) {
-            return send(res, 502, {
-              error: 'The AI provider returned an unreadable response. Please try again.'
-            });
-          }
-
+          console.error(`Groq returned invalid JSON on attempt ${attempt}.`);
+          if (attempt === 2) return send(res, 502, { error: 'The AI provider returned an unreadable response. Please try again.' });
           continue;
         }
 
         if (!response.ok) {
           console.error('Groq API error:', data);
-          return send(res, response.status, {
-            error: data.error?.message || 'The AI analysis request failed.'
-          });
+          return send(res, response.status, { error: data.error?.message || 'The AI analysis request failed.' });
         }
 
         const message = data.choices?.[0]?.message;
         const rawContent = message?.content;
-
         analysis = typeof rawContent === 'string'
           ? rawContent.trim()
           : Array.isArray(rawContent)
-            ? rawContent.map(part =>
-                typeof part === 'string' ? part : (part?.text || '')
-              ).join('\n').trim()
+            ? rawContent.map(part => typeof part === 'string' ? part : (part?.text || '')).join('\n').trim()
             : '';
 
         if (analysis) break;
-
-        lastEmptyReason = \`finish_reason=\${data.choices?.[0]?.finish_reason || 'unknown'}\`;
-
-        console.warn(
-          \`Groq returned an empty report (attempt \${attempt}/2; \${lastEmptyReason}).\`
-        );
+        lastEmptyReason = `finish_reason=${data.choices?.[0]?.finish_reason || 'unknown'}`;
+        console.warn(`Groq returned an empty report (attempt ${attempt}/2; ${lastEmptyReason}).`);
       }
 
       if (!analysis) {
-        return send(res, 502, {
-          error: 'The AI provider returned an empty report after an automatic retry. Please try again shortly.'
-        });
+        return send(res, 502, { error: 'The AI provider returned an empty report after an automatic retry. Please try again shortly.' });
       }
-
       console.log('NEXORA evidence-led report generated.');
-
-      return send(res, 200, {
-        success: true,
-        analysis,
-        sources: research.results,
-        researchSummary: research.answer
-      });
+      return send(res, 200, { success: true, analysis, sources: research.results, researchSummary: research.answer });
     }
-
     return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
-
   } catch (error) {
     console.error('Server error:', error);
-
-    return send(res, error.status || 500, {
-      error: error.message || 'Internal server error.'
-    });
+    return send(res, error.status || 500, { error: error.message || 'Internal server error.' });
   }
 });
 
 server.listen(PORT, () => {
-  console.log(\`NEXORA server listening on port \${PORT}\`);
-  console.log(\`Groq model: \${GROQ_MODEL}\`);
-  console.log(\`Tavily: \${TAVILY_API_KEY ? 'configured' : 'missing'}\`);
+  console.log(`NEXORA server listening on port ${PORT}`);
+  console.log(`Groq model: ${GROQ_MODEL}`);
+  console.log(`Tavily: ${TAVILY_API_KEY ? 'configured' : 'missing'}`);
 });
